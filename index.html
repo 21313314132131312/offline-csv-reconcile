@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>对账小工坊 v1.2 · 本地双表核对</title>
+<style>
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color-scheme:light;--ink:#162d34;--mut:#48616a;--bg:#f4f8f7;--card:#fff;--line:#c8d9d7;--accent:#076957;--warn:#8c4400;--soft:#eef6f2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);line-height:1.55}main{width:min(1140px,100%);margin:auto;padding:24px 18px 48px}header{padding:24px;background:#12453e;color:white;border-radius:18px}h1{font-size:clamp(1.65rem,3vw,2.4rem);margin:0}h2{font-size:1.25rem;margin:0 0 12px}h3{font-size:1.05rem;margin:0 0 8px}p{margin:.55em 0}header p{color:#d9f2eb}.pill{display:inline-block;border:1px solid #b9e5ce;padding:4px 10px;border-radius:30px;font-size:.86rem}.note{border-left:4px solid #b57819;background:#fffaec;padding:12px 15px;border-radius:6px;color:#633b0c}.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}.toolbar{display:flex;flex-wrap:wrap;gap:9px;align-items:center}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}.side{border:1px solid var(--line);border-radius:12px;padding:15px}.side h3{color:var(--accent)}.fields{display:grid;gap:9px;margin:14px 0}label{font-weight:600;color:var(--ink)}select,input[type=file]{display:block;width:100%;min-width:0;padding:9px;border-radius:8px;border:1px solid #9fb6b3;margin-top:3px;background:white;color:var(--ink);font:inherit}button{padding:10px 15px;background:white;color:var(--ink);border:1px solid #8ca9a3;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.46;cursor:not-allowed}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #237cad;outline-offset:2px}.small{font-size:.88rem;color:var(--mut)}.status{background:var(--soft);padding:10px;border-radius:7px;font-size:.91rem;overflow-wrap:anywhere;white-space:pre-wrap}.warning{color:var(--warn)}.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.metric{background:#eef6f2;border:1px solid #d5e5e0;padding:12px;border-radius:9px;overflow-wrap:anywhere}.metric span{display:block;font-size:.82rem;color:var(--mut)}.metric strong{font-size:1.3rem;font-variant-numeric:tabular-nums}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:10px 0}table{border-collapse:collapse;width:100%;min-width:900px;font-size:.9rem}th,td{border-bottom:1px solid #e1eae8;padding:10px;text-align:left;vertical-align:top}th{background:#e9f3ef;color:#24483f;font-weight:700}td{word-break:break-word;white-space:pre-wrap}.raw{font-family:ui-monospace,Consolas,monospace;max-width:230px}.legend{color:var(--mut);font-size:.88rem}.status-chip{font-weight:700}.status-different{color:#86510d}.status-duplicate,.status-invalid_key,.status-invalid_amount_pair{color:#9a3420}details{margin-top:12px}summary{font-weight:600;cursor:pointer}[hidden]{display:none!important}.footer{color:var(--mut);font-size:.86rem;margin-top:20px}@media(max-width:700px){main{padding:12px}.twocol{grid-template-columns:1fr}.results{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:13px}header{padding:16px}.toolbar>button{flex-grow:1}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="pill">完全离线 / 不改源文件</span><h1>对账小工坊 v1.2</h1><p>手选两份表格，核对同一币种下的金额差额。先核查数据质量，再决定下一步，不把异常组当成收入或实际结算。</p></header>
+<section class="panel">
+<h2>① 准备输入</h2>
+<div class="note">仅支持有表头的逗号分隔 UTF-8 CSV（可含 BOM）作为输入，不直接读取 Excel XLSX/PDF。请先用“另存为 CSV UTF-8”生成副本。两表金额必须是同一口径、同一币种、以元为单位。</div>
+<p class="small">尝试一次合成示例无需上传任何资料。选真实资料前请确保有合法权限；软件不自动扫描电脑，不连接网络，不储存个人文件。</p>
+<div class="toolbar"><button id="demo">载入合成示例（替换当前两表）</button><button id="clear">清空两表与结果</button></div>
+<div class="twocol" style="margin-top:14px">
+<div class="side">
+<h3>左表（例如账单）</h3>
+<label for="left-file">手选左表 CSV<input id="left-file" type="file" accept=".csv,text/csv"></label>
+<p id="left-status" class="status" role="status">尚未载入。</p><button id="left-reuse" hidden>明确使用此前左表</button>
+<div class="fields"><label for="left-key1">主键列 1（必选）<select id="left-key1" disabled></select></label><label for="left-key2">主键列 2（可选）<select id="left-key2" disabled></select></label><label for="left-amount">金额列（必选）<select id="left-amount" disabled></select></label></div>
+</div>
+<div class="side">
+<h3>右表（例如流水）</h3>
+<label for="right-file">手选右表 CSV<input id="right-file" type="file" accept=".csv,text/csv"></label>
+<p id="right-status" class="status" role="status">尚未载入。</p><button id="right-reuse" hidden>明确使用此前右表</button>
+<div class="fields"><label for="right-key1">主键列 1（必选）<select id="right-key1" disabled></select></label><label for="right-key2">主键列 2（可选）<select id="right-key2" disabled></select></label><label for="right-amount">金额列（必选）<select id="right-amount" disabled></select></label></div>
+</div>
+</div>
+<details><summary>规则和容量（请先阅读）</summary>
+<ul>
+<li>首条记录是表头；列按原位置选择，允许重名/空表头但请核实选的是正确列。不同列位可以匹配，复合键必须两侧都选两个键列，顺序对应。键严格逐字符串比较，不去掉前导零/空格，不转换大小写或数字。空值、纯空白键无效。</li>
+<li>金额仅接受 ASCII 数字、可选负号、最多30位整数、可选小数且1–2位；如 0001、-0.20、1.2。禁止千分位、币符、正号、空白、指数、三位以上小数、自动四舍五入。按分精确整数计算，金额显示两位小数。</li>
+<li>任意一侧重复的同一完整键，整组包括对侧全部隔离，不擅自配对、不相加。只有两侧各唯一且两额合法的键才比较。差额 = 左表金额 − 右表金额。</li>
+<li>每表最多 4 MiB、10000 条数据记录、128 列、250000 单元格（含表头）。严格 UTF-8；引号未闭合、行宽与表头不一致、超限等结构性错误拒绝整表，不做部分计算。支持合规引号、引号内逗号/多行、双引号转义、CRLF/LF/CR。空白物理行按空字段记录处理，不静默跳过。</li>
+<li>不写回文件。提供完整本地 JSON 与静态 XLSX 报告（全部单元格为文本，无公式、宏或外部链接）。XLSX 受跨引擎兼容限制：CR/CRLF、Excel 保留转义 _xHHHH_、XML 非法字符、32767 UTF-16 单元或 253 个 LF 换行超限会拒绝整个 XLSX，保留完整 JSON；另有80 MiB导出包上限。报告可能含敏感值，妥善保管，不要另存 CSV 或粘贴为公式。</li>
+</ul></details>
+</section>
+<section class="panel">
+<h2>② 运行核对</h2>
+<div class="toolbar"><button id="run" class="primary" disabled>生成核对报告（左减右）</button><button id="export" disabled>下载完整 JSON 报告</button><button id="export-xlsx" disabled>下载核对 XLSX（全字段文本）</button><button id="export-service-xlsx" disabled>下载三页服务报告 XLSX</button></div>
+<p class="small">三页服务报告只投影可信差异、合法单边及隔离记录；完整原列和相同配对请同时下载 JSON。两类 XLSX 保真限制相同。</p>
+<p id="export-status" role="status" class="small">XLSX 仅适合静态检查；若出现保真限制，下载完整 JSON。</p>
+<p id="mapping-status" role="status" class="small">请先载入两表，再选择列。</p>
+<div id="summary" aria-live="polite">尚无报告。</div>
+</section>
+<section class="panel">
+<h2>③ 逐行检查与异常隔离</h2>
+<p class="small">下表每行对应一个输入数据记录，物理起始行按源文件计数，含表头和引号内换行。原始键/金额以 JSON 字符串显示，超长只预览；完整原值、全部分组和匹配记录见 JSON；兼容条件满足时亦可下载 XLSX 核对表。</p>
+<div class="toolbar"><label for="filter">显示范围<select id="filter"><option value="all">全部记录</option><option value="trusted">可信比较</option><option value="equal">金额相同</option><option value="different">金额不同</option><option value="duplicate">重复键组（全隔离）</option><option value="unmatched">仅一侧存在</option><option value="invalid_key">无效键（独立核查）</option><option value="invalid_amount">所有无效金额（可与其他异常重叠）</option><option value="invalid_amount_pair">双边唯一但至少一额无效</option></select></label><button id="prev" disabled>上一页</button><button id="next" disabled>下一页</button><span id="page-info" class="small" role="status">0 条</span></div>
+<div class="table-wrap"><table><thead><tr><th>表 / 物理行</th><th>原始键</th><th>原始金额（元）</th><th>合法金额（元）</th><th>处理状态</th><th>对侧物理行</th><th>左减右（元）</th><th>说明</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="legend">所有隔离记录的差额留空。可信比较仅等同于当前两份输入按指定规则可算；仍需业务人员确认数据完整性、币种和列选取。即便金额相等，也不代表款项确实到账。</p>
+</section>
+<p class="footer">对账小工坊 v1.1 · 本地内存处理 · 刷新/关闭页面移除当前数据；已由你下载的 JSON/XLSX 文件不受软件自动清理。</p>
+</main>
+<script>
+'use strict';
+const LIMITS=Object.freeze({bytes:4*1024*1024,rows:10000,columns:128,cells:250000,page:80});
+const $=id=>document.getElementById(id);
+const msg=error=>error instanceof Error?error.message:String(error);
+const sampleLeft='\ufeff订单编号,渠道,金额,备注\r\n0001,A,100.10,=2+2\r\n0002,A,10.20,"跨\n行"\r\n0003,A,2.00,重复一\r\n0003,A,3.00,重复二\r\n0004,B,abc,金额非法\r\n0005,B,5.00,左独有\r\n ,B,7.00,键空白\r\n0007,A,1.01,渠道同编号\r\n0007,B,2.02,渠道同编号\r\n';
+const sampleRight='订单编号,渠道,金额,备注\r\n0001,A,100.10,一致\r\n0002,A,9.99,差额\r\n0003,A,5.00,重复组对方\r\n0004,B,4.00,金额正常但对方非法\r\n0006,B,6.00,右独有\r\n0007,A,1.00,渠道同编号\r\n0007,B,2.01,渠道同编号\r\n';
+function parseCSV(text,name='未命名.csv'){
+ if(typeof text!=='string')throw Error('CSV 文本格式错误。');
+ const hasBOM=text.startsWith('\ufeff');if(hasBOM)text=text.slice(1);
+ if(text.length===0)throw Error('CSV 为空，无表头。');
+ let header=null,rows=[],fields=[],field='',mode='start',line=1,recordLine=1,cells=0;
+ function pushField(){
+  if(fields.length>=LIMITS.columns)throw Error('第 '+recordLine+' 行列数超过 128 列。');
+  fields.push(field);field='';mode='start';
+ }
+ function pushRecord(){
+  pushField();cells+=fields.length;if(cells>LIMITS.cells)throw Error('单元格总数超过 250000。');
+  if(header===null)header=fields;
+  else{
+   if(fields.length!==header.length)throw Error('第 '+recordLine+' 行列数 '+fields.length+' 与表头 '+header.length+' 列不一致。请修复 CSV，不做部分比较。');
+   if(rows.length>=LIMITS.rows)throw Error('数据记录超过 10000 条。');
+   rows.push({line:recordLine,values:fields});
+  }
+  fields=[];mode='start';
+ }
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(ch==='\r'||ch==='\n'){
+   let ending=ch;if(ch==='\r'&&text[i+1]==='\n'){ending='\r\n';i++;}
+   if(mode==='quoted'){field+=ending;line++;continue;}
+   pushRecord();line++;recordLine=line;continue;
+  }
+  if(mode==='quoted'){
+   if(ch==='"'){if(text[i+1]==='"'){field+='"';i++;}else mode='afterQuote';}
+   else field+=ch;
+   continue;
+  }
+  if(ch===','){pushField();continue;}
+  if(ch==='"'){
+   if(mode==='start'){mode='quoted';continue;}
+   throw Error('第 '+line+' 行引号位置非法。');
+  }
+  if(mode==='afterQuote')throw Error('第 '+line+' 行闭合引号后只能出现分隔逗号或换行。');
+  field+=ch;mode='plain';
+ }
+ if(mode==='quoted')throw Error('第 '+recordLine+' 行记录的引号未闭合。');
+ if(mode!=='start'||fields.length||field.length)pushRecord();
+ if(header===null)throw Error('CSV 为空，无表头。');
+ return {name,bytes:null,hasBOM,header,rows};
+}
+async function readCSV(file){
+ if(!file||typeof file.name!=='string'||!file.name.toLowerCase().endsWith('.csv'))throw Error('请选择 .csv 文件，不支持 XLSX。');
+ if(!Number.isFinite(file.size)||file.size<0||file.size>LIMITS.bytes)throw Error('每份 CSV 不得超过 4 MiB。');
+ const bytes=await file.arrayBuffer();if(bytes.byteLength>LIMITS.bytes)throw Error('每份 CSV 不得超过 4 MiB。');
+ let text;try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{throw Error('文件不是有效 UTF-8。请另存为 CSV UTF-8。');}
+ const data=parseCSV(text,file.name);data.bytes=bytes.byteLength;return data;
+}
+function parseAmount(raw){
+ if(typeof raw!=='string')return null;
+ const match=/^-?[0-9]{1,30}(?:\.[0-9]{1,2})?$/.exec(raw);
+ if(!match||match[0]!==raw)return null;
+ const negative=raw.startsWith('-'),str=negative?raw.slice(1):raw,[whole,decimal='']=str.split('.');
+ const cents=BigInt(whole)*100n+BigInt(decimal.padEnd(2,'0'));
+ return negative?-cents:cents;
+}
+function formatCents(cents){
+ const negative=cents<0n,n=negative?-cents:cents;
+ return (negative?'-':'')+(n/100n).toString()+'.'+(n%100n).toString().padStart(2,'0');
+}
+function validateMapping(data,m){
+ if(!m||!Array.isArray(m.keys)||(m.keys.length!==1&&m.keys.length!==2))throw Error('请选择一列或两列匹配键。');
+ const all=[...m.keys,m.amount];
+ if(all.some(v=>!Number.isInteger(v)||v<0||v>=data.header.length))throw Error('键列或金额列缺失/不存在。');
+ if(new Set(all).size!==all.length)throw Error('键列和金额列不得重复选用同一列。');
+}
+const STATUS=Object.freeze({
+ equal:'金额相同',different:'金额不同',duplicate:'重复键组隔离',unmatched:'仅一侧存在',invalid_key:'无效键',invalid_amount_pair:'双边唯一但至少一额无效'
+});
+function reconcile(left,right,lmap,rmap){
+ validateMapping(left,lmap);validateMapping(right,rmap);
+ if(lmap.keys.length!==rmap.keys.length)throw Error('左右表的键列数量必须一致。');
+ const inputs={left:{name:left.name,bytes:left.bytes,hasBOM:left.hasBOM,headers:[...left.header],recordCount:left.rows.length,selection:{keyColumns:lmap.keys.map(c=>c+1),amountColumn:lmap.amount+1}},right:{name:right.name,bytes:right.bytes,hasBOM:right.hasBOM,headers:[...right.header],recordCount:right.rows.length,selection:{keyColumns:rmap.keys.map(c=>c+1),amountColumn:rmap.amount+1}}};
+ const records={left:[],right:[]},groups=new Map(),invalidKeys=[],invalidAmounts=[],duplicateGroups=[],pairs=[];
+ for(const [side,data,m] of [['left',left,lmap],['right',right,rmap]]){
+  data.rows.forEach((r,index)=>{
+   const key=m.keys.map(c=>r.values[c]),amountRaw=r.values[m.amount],cents=parseAmount(amountRaw);
+   const blankKeyComponents=key.map((v,i)=>v.trim()===''?i+1:0).filter(Boolean);
+   const item={side,record:index+1,line:r.line,values:[...r.values],key,keyValid:!blankKeyComponents.length,amountRaw,amountValid:cents!==null,amount:cents===null?null:formatCents(cents),status:'pending',peerLine:null,difference:null,reason:''};
+   records[side].push(item);
+   if(cents===null)invalidAmounts.push({side,record:item.record,line:r.line,raw:amountRaw});
+   if(blankKeyComponents.length){
+    item.status='invalid_key';item.reason='键为空或纯空白（分量 '+blankKeyComponents.join('、')+'）';invalidKeys.push({side,record:item.record,line:r.line,key:[...key],blankKeyComponents});return;
+   }
+   const id=JSON.stringify(key);
+   if(!groups.has(id))groups.set(id,{key:[...key],left:[],right:[]});
+   groups.get(id)[side].push({item,cents});
+  });
+ }
+ let totalLeft=0n,totalRight=0n,equalPairs=0,differentPairs=0;
+ for(const g of groups.values()){
+  const l=g.left,r=g.right,all=[...l,...r];
+  if(l.length>1||r.length>1){
+   const reason='同键左 '+l.length+' 行、右 '+r.length+' 行，整组隔离';
+   duplicateGroups.push({key:[...g.key],leftLines:l.map(x=>x.item.line),rightLines:r.map(x=>x.item.line)});
+   for(const {item} of all){item.status='duplicate';item.reason=reason;}
+   continue;
+  }
+  if(l.length===0||r.length===0){
+   for(const {item} of all){item.status='unmatched';item.reason=l.length?'右表无同键记录':'左表无同键记录';}
+   continue;
+  }
+  const a=l[0],b=r[0];a.item.peerLine=b.item.line;b.item.peerLine=a.item.line;
+  if(a.cents===null||b.cents===null){
+   const reason=(a.cents===null&&b.cents===null)?'两表金额均无效':(a.cents===null?'左表金额无效':'右表金额无效');
+   for(const {item} of all){item.status='invalid_amount_pair';item.reason=reason+'，不计算差额';}
+   continue;
+  }
+  const diff=a.cents-b.cents,status=diff===0n?'equal':'different',difference=formatCents(diff);
+  totalLeft+=a.cents;totalRight+=b.cents;if(diff===0n)equalPairs++;else differentPairs++;
+  for(const {item} of all){item.status=status;item.difference=difference;item.reason='双侧唯一键且金额合法';}
+  pairs.push({key:[...g.key],leftLine:a.item.line,rightLine:b.item.line,leftRaw:a.item.amountRaw,rightRaw:b.item.amountRaw,left:a.item.amount,right:b.item.amount,difference,status});
+ }
+ const coverage={equal:0,different:0,duplicate:0,unmatched:0,invalid_key:0,invalid_amount_pair:0};
+ for(const item of [...records.left,...records.right]){
+  if(!Object.hasOwn(coverage,item.status))throw Error('内部覆盖校验失败，停止报告。');
+  coverage[item.status]++;
+  if((item.status==='equal'||item.status==='different')!==(item.difference!==null))throw Error('内部差额边界校验失败。');
+ }
+ if(coverage.equal!==equalPairs*2||coverage.different!==differentPairs*2||pairs.length!==equalPairs+differentPairs)throw Error('内部可信配对数量校验失败。');
+ return {tool:'对账小工坊',version:'1.1',direction:'left_minus_right',currencyUnit:'元，同币种为前提；金额以整数分计算',columnNumbering:'1-based',lineNumbering:'物理起始行，首行表头，引号内换行计入',reportScope:'仅当前输入与指定列的规则核对；隔离记录未纳入总金额/差额。不是结算或到账证明。零可信对的0.00仅为空集合和。',inputs,records,pairs,duplicateGroups,invalidKeys,invalidAmounts,coverage,totals:{trustedPairs:pairs.length,equalPairs,differentPairs,left:formatCents(totalLeft),right:formatCents(totalRight),difference:formatCents(totalLeft-totalRight)}};
+}
+function slot(){return {data:null,epoch:0,pending:false,error:null};}
+const state={sides:{left:slot(),right:slot()},report:null,page:0,filter:'all'};
+function node(tag,value,cls=''){const el=document.createElement(tag);if(value!==undefined)el.textContent=String(value);if(cls)el.className=cls;return el;}
+function rawPreview(value){
+ const s=String(value),clipped=s.length>260;
+ const out=JSON.stringify(clipped?s.slice(0,260):s).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+ return out+(clipped?'…（完整原值见 JSON）':'');
+}
+function setOptions(id,headers,optional){
+ const el=$(id);el.replaceChildren();
+ const placeholder=node('option',optional?'不使用（单键）':'请选择列');placeholder.value='';el.appendChild(placeholder);
+ if(headers)headers.forEach((h,i)=>{
+  const count=headers.filter(x=>x===h).length,label='#'+(i+1)+' · '+(h===''?'（空表头）':rawPreview(h))+(count>1?'（重名）':'');
+  const o=node('option',label);o.value=String(i);el.appendChild(o);
+ });
+ el.value='';el.disabled=!headers;
+}
+function setColumns(side,data){
+ const h=data?data.header:null;setOptions(side+'-key1',h,false);setOptions(side+'-key2',h,true);setOptions(side+'-amount',h,false);
+}
+function readMapping(side){
+ const vals=['key1','key2','amount'].map(x=>$(side+'-'+x).value),v=vals.map(x=>x===''?-1:Number(x));
+ const m={keys:v[1]===-1?[v[0]]:[v[0],v[1]],amount:v[2]};validateMapping(state.sides[side].data,m);return m;
+}
+function mappings(){
+ for(const side of ['left','right']){
+  const s=state.sides[side],label=side==='left'?'左表':'右表';
+  if(s.pending)throw Error(label+'正在读取，请稍候。');
+  if(s.error)throw Error(label+'读取失败。请重新选文件或明确使用旧表。');
+  if(!s.data)throw Error('请先载入'+label+'。');
+ }
+ const left=readMapping('left'),right=readMapping('right');if(left.keys.length!==right.keys.length)throw Error('左右表键列数量必须一致。');
+ return {left,right};
+}
+function refreshSide(side){
+ const s=state.sides[side],el=$(side+'-status'),d=s.data;
+ const loaded=d?d.name+' · '+d.rows.length+' 条数据 / '+d.header.length+' 列'+(d.hasBOM?' · UTF-8 BOM':' · UTF-8'):'尚未载入';
+ el.textContent=s.pending?'正在读取新文件，暂不允许核对。':s.error?'新文件读取失败：'+s.error+'\n'+(d?'此前文件仍保留，但不会自动用于核对：'+loaded:'尚无可用文件。'):loaded;
+ el.className='status'+(s.error?' warning':'');
+ $(side+'-reuse').hidden=!(s.error&&d&&!s.pending);
+}
+function refreshControls(){
+ try{mappings();$('run').disabled=false;$('mapping-status').textContent='列选择就绪。请核实两个键的含义和顺序、金额口径和币种一致。';}
+ catch(e){$('run').disabled=true;$('mapping-status').textContent=msg(e);}
+ $('export').disabled=!state.report;$('export-xlsx').disabled=!state.report;$('export-service-xlsx').disabled=!state.report;
+}
+function clearReport(){
+ state.report=null;$('export-status').textContent='XLSX 仅适合静态检查；若出现保真限制，下载完整 JSON。';state.page=0;state.filter='all';$('filter').value='all';renderSummary();renderRows();refreshControls();
+}
+async function chooseFile(side,file){
+ const s=state.sides[side],epoch=++s.epoch;s.pending=true;s.error=null;clearReport();refreshSide(side);
+ try{
+  const data=await readCSV(file);if(s.epoch!==epoch)return;
+  s.data=data;s.error=null;s.pending=false;setColumns(side,data);
+ }catch(e){if(s.epoch!==epoch)return;s.error=msg(e);s.pending=false;}
+ refreshSide(side);refreshControls();
+}
+function loadDemo(){
+ for(const [side,text,name] of [['left',sampleLeft,'左表·合成示例.csv'],['right',sampleRight,'右表·合成示例.csv']]){
+  const s=state.sides[side];s.epoch++;s.pending=false;s.error=null;s.data=parseCSV(text,name);$(side+'-file').value='';setColumns(side,s.data);
+  $(side+'-key1').value='0';$(side+'-key2').value='1';$(side+'-amount').value='2';refreshSide(side);
+ }
+ clearReport();
+}
+function clearAll(){
+ for(const side of ['left','right']){
+  const s=state.sides[side];s.epoch++;s.pending=false;s.error=null;s.data=null;$(side+'-file').value='';setColumns(side,null);refreshSide(side);
+ }
+ clearReport();
+}
+function run(){
+ clearReport();
+ try{const m=mappings();state.report=reconcile(state.sides.left.data,state.sides.right.data,m.left,m.right);renderSummary();renderRows();refreshControls();}
+ catch(e){state.report=null;refreshControls();$('summary').textContent='未生成报告：'+msg(e);renderRows();}
+}
+function renderSummary(){
+ const box=$('summary');box.replaceChildren();
+ if(!state.report){box.textContent='尚无报告。';return;}
+ const r=state.report,t=r.totals,c=r.coverage,all=r.records.left.length+r.records.right.length,isolated=all-c.equal-c.different;
+ box.appendChild(node('p','本次读取左 '+r.records.left.length+' 条 / 右 '+r.records.right.length+' 条；全部 '+all+' 条输入记录都有处理状态。'));
+ const metrics=node('div',undefined,'results');
+ function metric(label,v){const m=node('div',undefined,'metric');m.appendChild(node('span',label));m.appendChild(node('strong',v));metrics.appendChild(m);}
+ metric('可信比较对',t.trustedPairs);metric('金额相同 / 不同（对）',t.equalPairs+' / '+t.differentPairs);metric('未进入可信比较（记录）',isolated);
+ metric('可信左金额（元）',t.trustedPairs?t.left:'—');metric('可信右金额（元）',t.trustedPairs?t.right:'—');metric('可信差额：左−右（元）',t.trustedPairs?t.difference:'—（无可信对）');box.appendChild(metrics);
+ box.appendChild(node('p','重复键组 '+r.duplicateGroups.length+' 组（'+c.duplicate+' 条记录），单边独有 '+c.unmatched+' 条，无效键 '+r.invalidKeys.length+' 条，双边唯一但金额无效 '+c.invalid_amount_pair+' 条。全部无效金额单独记录 '+r.invalidAmounts.length+' 条（可与以上异常重叠）。'));
+ let note='本次报告不是对账完成或到账确认。';
+ if(!t.trustedPairs)note+='没有任何可信对，不能把空集合差额 0.00 解释为账已平。';
+ else if(isolated)note+='上述金额只汇总可信比较对，不包含任何隔离记录。请逐项核查异常。';
+ else if(t.differentPairs)note+='仍存在金额差异。';
+ else note+='指定列下的当前数据一致，仍请人工确认表格完整性和口径。';
+ box.appendChild(node('p',note,'note'));
+}
+function renderRows(){
+ const tbody=$('rows');tbody.replaceChildren();
+ const all=state.report?[...state.report.records.left,...state.report.records.right]:[];
+ let filtered=all;
+ if(state.filter==='trusted')filtered=all.filter(x=>x.status==='equal'||x.status==='different');
+ else if(state.filter==='invalid_amount')filtered=all.filter(x=>!x.amountValid);
+ else if(state.filter!=='all')filtered=all.filter(x=>x.status===state.filter);
+ const pages=Math.ceil(filtered.length/LIMITS.page);state.page=Math.max(0,Math.min(state.page,pages-1));
+ const begin=state.page*LIMITS.page,end=Math.min(filtered.length,begin+LIMITS.page);
+ for(const r of filtered.slice(begin,end)){
+  const tr=node('tr');
+  const cell=(v,c='')=>tr.appendChild(node('td',v,c));
+  cell((r.side==='left'?'左':'右')+' / '+r.line);
+  cell(r.key.map(rawPreview).join(' ｜ '),'raw');cell(rawPreview(r.amountRaw),'raw');
+  cell(r.amount??'无效');cell(STATUS[r.status],'status-chip status-'+r.status);cell(r.peerLine??'—');cell(r.difference??'—');cell(r.reason+(!r.amountValid&&r.status!=='invalid_amount_pair'?'；本行金额也无效':''));
+  tbody.appendChild(tr);
+ }
+ $('page-info').textContent=filtered.length?'第 '+(begin+1)+'–'+end+' / '+filtered.length+' 条（共 '+pages+' 页）':'0 条';
+ $('prev').disabled=state.page===0;$('next').disabled=state.page+1>=pages;
+}
+function exportReport(){
+ if(!state.report)return;
+ try{
+  const text=JSON.stringify(state.report,null,2),url=URL.createObjectURL(new Blob([text],{type:'application/json;charset=utf-8'})),a=document.createElement('a');
+  a.href=url;a.download='reconcile-report.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(e){$('mapping-status').textContent='下载未完成：'+msg(e)+'。报告仍在本页内存。';}
+}
+// Bounded, self-contained SpreadsheetML/ZIP (stored entries) writer.
+// All cells are literal inline strings with number format Text; no formulas, hyperlinks,
+// external relationships, macros, shared strings, or arbitrary file names.
+const XLSX_LIMITS=Object.freeze({cellUnits:32767,lineFeeds:253,rows:1048576,cols:16384,zipBytes:80*1024*1024});
+const XML_START='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const SS_NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const DOC_REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PKG_REL='http://schemas.openxmlformats.org/package/2006/relationships';
+const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const CRC32_TABLE=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):c>>>1;return c>>>0;});
+function crc32(bytes){let c=0xffffffff;for(const b of bytes)c=CRC32_TABLE[(c^b)&255]^(c>>>8);return(c^0xffffffff)>>>0;}
+function xlsxText(value,location){
+ const s=value===null||value===undefined?'':String(value);
+ const fail=reason=>{throw Error(location+'：'+reason+'；本次不生成 XLSX，请下载完整 JSON 保留原值。');};
+ if(s.length>XLSX_LIMITS.cellUnits)fail('单元格超过 32767 个 UTF-16 单元');
+ if(s.includes('\r'))fail('含 CR 或 CRLF；不同表格引擎可能归一化换行');
+ if((s.match(/\n/g)||[]).length>XLSX_LIMITS.lineFeeds)fail('单元格超过 253 个 LF 换行');
+ // Reserved Excel escapes are interpreted differently by readers: do not
+ // silently decode/replace them. The JSON export remains available.
+ if(/_x[0-9a-f]{4}_/i.test(s))fail('含 Excel 保留转义样式 _xHHHH_');
+ for(const ch of s){
+  const cp=ch.codePointAt(0);
+  if(!(cp===9||cp===10||(cp>=0x20&&cp<=0xd7ff)||(cp>=0xe000&&cp<=0xfffd)||(cp>=0x10000&&cp<=0x10ffff)))
+   fail('含 XML 1.0 不可无损表示的字符 U+'+cp.toString(16).toUpperCase().padStart(4,'0'));
+ }
+ return s;
+}
+function xmlEscape(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
+function colRef(col){let s='';for(let n=col;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;}
+function yesno(v){return v?'是':'否';}
+function recordColumns(){
+ return ['数据记录号','物理起始行','处理状态','状态代码','主键1原值','主键2原值（若使用）','主键有效','原始金额','金额有效','合法金额文本（元）','对侧物理起始行','左减右差额文本（元；隔离留空）','核查说明'];
+}
+function rowInfo(r){return [r.record,r.line,STATUS[r.status],r.status,r.key[0]??'',r.key[1]??'',yesno(r.keyValid),r.amountRaw,yesno(r.amountValid),r.amount,r.peerLine,r.difference,r.reason];}
+function validateXlsxSource(report){
+ // Validate *original* data first so that refusal identifies actual source columns
+ // rather than an indirect duplicated cell in a generated report.
+ for(const side of ['left','right']){
+  const label=side==='left'?'左表':'右表',inp=report.inputs[side];
+  xlsxText(inp.name,label+' 文件名');
+  for(let i=0;i<inp.headers.length;i++)xlsxText(inp.headers[i],label+' 物理起始行 1，表头列 '+(i+1));
+  for(const rec of report.records[side]){
+   for(let i=0;i<rec.values.length;i++)xlsxText(rec.values[i],label+' 物理起始行 '+rec.line+'，原列 '+(i+1));
+  }
+ }
+}
+function xlsxSheetData(report){
+ validateXlsxSource(report);
+ const r=report,t=r.totals,c=r.coverage,all=r.records.left.length+r.records.right.length,isolated=all-c.equal-c.different;
+ const summary={
+  name:'摘要',widths:[34,34,88],filter:false,rows:[
+   ['核对指标','值（全部为文本）','口径 / 提醒'],
+   ['工具版本',r.version,'本文件是静态核对报告，不是到账或结算确认；没有任何公式。'],
+   ['方向','左减右','两表须同币种、同口径：金额按整数分精确计算。'],
+   ['左表数据记录',r.records.left.length,'按源文件记录计数；物理起始行含表头与引号内换行。'],
+   ['右表数据记录',r.records.right.length,'全部输入数据记录都在左右逐行页列出。'],
+   ['全部数据记录',all,'左右输入记录合计。'],
+   ['可信比较对',t.trustedPairs,'两侧各唯一、键有效且金额合法的配对。'],
+   ['金额相同（对）',t.equalPairs,'仅可信比较。'],
+   ['金额不同（对）',t.differentPairs,'仅可信比较。'],
+   ['未进入可信比较（记录）',isolated,'不参与金额汇总，不是零金额。'],
+   ['可信左金额（元）',t.trustedPairs?t.left:null,'只统计可信配对；无可信对留空。'],
+   ['可信右金额（元）',t.trustedPairs?t.right:null,'只统计可信配对；无可信对留空。'],
+   ['可信差额：左减右（元）',t.trustedPairs?t.difference:null,'只统计可信配对；空白不是0。'],
+   ['重复键组（组）',r.duplicateGroups.length,'任一侧重复时包括对侧整组隔离。'],
+   ['重复键组（记录）',c.duplicate,'见“重复组成员”和逐行页。'],
+   ['单边独有（记录）',c.unmatched,'不计算金额差额。'],
+   ['无效键（记录）',c.invalid_key,'不猜测所属组。'],
+   ['双边唯一但至少一额无效（记录）',c.invalid_amount_pair,'双方均隔离，不计算差额。'],
+   ['全部无效金额（记录）',r.invalidAmounts.length,'标记可与上列异常重叠，不重复累计异常总数。'],
+   ['核查提醒',!t.trustedPairs?'无可信对；不能解释为账平':isolated?'仍有隔离记录，须人工核查':t.differentPairs?'仍有可信金额差异':'指定数据一致，仍需人工确认','不是业务审计、到账证明或收入记录。'],
+   ['文本保真','字段与金额均为文本','前导零、大数、正负分、空白原值均按文本；不要另存为CSV或粘贴为公式。'],
+   ['原始表头','见“列映射”','逐行页原列按1起始列位排列；原始空白字段在该列以空文本表示。'],
+   ['JSON仍可下载','完整原值与分组机器可读','XLSX不接受CR/CRLF、Excel转义样式、不可表示字符及超限字段；JSON不受这些XLSX兼容限制。']
+  ]};
+ const input={name:'输入信息',widths:[10,45,18,12,14,14,16,16,16],filter:true,rows:[['侧别','文件名原值','原始字节数（示例可能为空）','UTF-8 BOM','表头列数','数据记录数','主键1列位','主键2列位','金额列位']]};
+ const columns={name:'列映射',widths:[10,14,52,18],filter:true,rows:[['侧别','原始列位','原始表头','选用角色']]};
+ for(const side of ['left','right']){
+  const label=side==='left'?'左表':'右表',d=r.inputs[side],k=d.selection.keyColumns;
+  input.rows.push([label,d.name,d.bytes,yesno(d.hasBOM),d.headers.length,d.recordCount,k[0],k[1]??null,d.selection.amountColumn]);
+  d.headers.forEach((h,i)=>{const n=i+1;columns.rows.push([label,n,h,n===k[0]?'主键1':n===k[1]?'主键2':n===d.selection.amountColumn?'金额':'未选用']);});
+ }
+ const infoWidths=[14,16,25,21,26,26,12,27,12,30,18,32,44];
+ const rowSheets=['left','right'].map(side=>{
+  const header=r.inputs[side].headers;
+  return{name:side==='left'?'左表逐行':'右表逐行',widths:[...infoWidths,...header.map(()=>24)],filter:true,rows:[recordColumns().concat(header.map((_,i)=>'原列 '+(i+1))),...r.records[side].map(rec=>rowInfo(rec).concat(rec.values))]};
+ });
+ const pairs={name:'可信配对',widths:[26,26,18,18,28,28,30,30,30,18,19],filter:true,rows:[['主键1原值','主键2原值（若使用）','左物理起始行','右物理起始行','左金额原值','右金额原值','可信左金额文本（元）','可信右金额文本（元）','左减右差额文本（元）','处理状态','状态代码'],...r.pairs.map(p=>[p.key[0],p.key[1]??'',p.leftLine,p.rightLine,p.leftRaw,p.rightRaw,p.left,p.right,p.difference,STATUS[p.status],p.status])]};
+ const invalidKeyComponents=new Map(r.invalidKeys.map(i=>[i.side+'#'+i.record,i.blankKeyComponents.join('、')]));
+ const exceptions={name:'异常核查',widths:[12,...infoWidths,18,20],filter:true,rows:[['侧别',...recordColumns(),'无效键分量序号（第1/2键）','另列无效金额标记']]};
+ for(const side of ['left','right'])for(const rec of r.records[side])if(rec.status!=='equal'&&rec.status!=='different'){
+  exceptions.rows.push([side==='left'?'左表':'右表',...rowInfo(rec),invalidKeyComponents.get(side+'#'+rec.record)??'',yesno(!rec.amountValid)]);
+ }
+ const duplicates={name:'重复组成员',widths:[16,26,26,14,14,12,18],filter:true,rows:[['重复组序号','主键1原值','主键2原值（若使用）','左组记录数','右组记录数','成员侧别','成员物理起始行']]};
+ r.duplicateGroups.forEach((g,i)=>{for(const [side,lines] of [['左表',g.leftLines],['右表',g.rightLines]])for(const l of lines)duplicates.rows.push([i+1,g.key[0],g.key[1]??'',g.leftLines.length,g.rightLines.length,side,l]);});
+ return[summary,input,columns,...rowSheets,pairs,exceptions,duplicates];
+}
+function xlsxSheetXml(sheet){
+ const rows=sheet.rows,cols=rows[0].length;
+ if(rows.length>XLSX_LIMITS.rows||cols>XLSX_LIMITS.cols)throw Error('工作表 '+sheet.name+' 超过 Excel 行/列上限；本次不生成 XLSX，请下载完整 JSON。');
+ const end=colRef(cols)+rows.length,pieces=[XML_START+'<worksheet xmlns="'+SS_NS+'"><dimension ref="A1:'+end+'"/><sheetViews><sheetView workbookViewId="0" showGridLines="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>'];
+ for(let i=0;i<cols;i++)pieces.push('<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(sheet.widths[i]??24)+'" customWidth="1"/>');
+ pieces.push('</cols><sheetData>');
+ rows.forEach((row,ri)=>{
+  if(row.length!==cols)throw Error('内部工作表行宽异常 '+sheet.name+' 第 '+(ri+1)+' 行；本次不生成 XLSX。');
+  const rn=ri+1;
+  pieces.push('<row r="'+rn+'">');
+  row.forEach((v,i)=>{
+   const ref=colRef(i+1)+rn,s=xlsxText(v,sheet.name+' 单元格 '+ref);
+   pieces.push('<c r="'+ref+'" t="inlineStr" s="'+(ri===0?2:1)+'"><is><t xml:space="preserve">'+xmlEscape(s)+'</t></is></c>');
+  });
+  pieces.push('</row>');
+ });
+ pieces.push('</sheetData>');
+ if(sheet.filter&&rows.length>1)pieces.push('<autoFilter ref="A1:'+end+'"/>');
+ pieces.push('</worksheet>');return pieces.join('');
+}
+function xlsxStyles(){
+ return XML_START+'<styleSheet xmlns="'+SS_NS+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12453E"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"><alignment vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+}
+function zipStore(entries){
+ // ZIP32 local and central headers with UTF-8 filename flag; stored data and
+ // explicit CRC/size (no data descriptors). Names are fixed ASCII package paths.
+ const local=[],central=[];let offset=0,centralSize=0;
+ for(const entry of entries){
+  const {name,bytes}=entry,filename=new TextEncoder().encode(name),crc=crc32(bytes),size=bytes.length;
+  const lh=new Uint8Array(30),lv=new DataView(lh.buffer),ch=new Uint8Array(46),cv=new DataView(ch.buffer);
+  lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x800,true);lv.setUint16(12,33,true);lv.setUint32(14,crc,true);lv.setUint32(18,size,true);lv.setUint32(22,size,true);lv.setUint16(26,filename.length,true);
+  cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x800,true);cv.setUint16(14,33,true);cv.setUint32(16,crc,true);cv.setUint32(20,size,true);cv.setUint32(24,size,true);cv.setUint16(28,filename.length,true);cv.setUint32(42,offset,true);
+  local.push(lh,filename,bytes);central.push(ch,filename);offset+=lh.length+filename.length+size;centralSize+=ch.length+filename.length;
+ }
+ if(offset+centralSize+22>XLSX_LIMITS.zipBytes||entries.length>65535)throw Error('XLSX 无压缩包超过 80 MiB 容量上限；本次不生成 XLSX，请下载完整 JSON。');
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(8,entries.length,true);ev.setUint16(10,entries.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);
+ return new Blob([...local,...central,end],{type:XLSX_MIME});
+}
+function serviceSheetData(report){
+ // The three-sheet service view is a projection of the already validated core
+ // report. No key matching, money parse, sum, or difference is recomputed here.
+ // Validate ALL source text (including omitted equal pairs and unused columns)
+ // with exactly the original eight-sheet export constraints.
+ validateXlsxSource(report);
+ const r=report,t=r.totals,c=r.coverage;
+ const trusted=s=>s==="equal"||s==="different";
+ const assertService=(ok,detail)=>{if(!ok)throw Error('服务报告覆盖核查失败：'+detail+'；不生成 XLSX，请下载完整 JSON。');};
+ const label=(side,rec)=>side+'#'+rec.record;
+ const byLine={left:new Map(),right:new Map()};
+ const memberships={left:new Map(),right:new Map()};
+ const counts={left:{differences:0,review:0,equal:0},right:{differences:0,review:0,equal:0}};
+ for(const side of ['left','right']){
+  for(const rec of r.records[side]){
+   assertService(rec.side===side&&!byLine[side].has(rec.line),'来源记录行号重复或侧别异常 '+label(side,rec));
+   byLine[side].set(rec.line,rec);
+  }
+ }
+ function mark(side,rec,where){
+  assertService(rec&&byLine[side].get(rec.line)===rec&&!memberships[side].has(rec.record),'来源记录重复覆盖或缺失 '+(rec?label(side,rec):side));
+  memberships[side].set(rec.record,where);counts[side][where]++;
+ }
+ const diff={name:'Differences',widths:[22,20,17,17,27,27,28,32,17,17,27,27,28,32,32,68],filter:true,rows:[['事件代码','处理状态','左数据记录号','左物理起始行','左主键1原值','左主键2原值','左原始金额','左合法金额文本（元）','右数据记录号','右物理起始行','右主键1原值','右主键2原值','右原始金额','右合法金额文本（元）','左减右差额文本（元）','说明']]};
+ function fields(rec){return rec?[rec.record,rec.line,rec.key[0]??'',rec.key[1]??'',rec.amountRaw,rec.amount]:[null,null,null,null,null,null];}
+ let pairEqual=0,pairDifferent=0,leftOnly=0,rightOnly=0;
+ for(const p of r.pairs){
+  const left=byLine.left.get(p.leftLine),right=byLine.right.get(p.rightLine);
+  assertService(left&&right&&trusted(p.status)&&left.status===p.status&&right.status===p.status&&left.keyValid&&right.keyValid&&left.amountValid&&right.amountValid&&left.peerLine===right.line&&right.peerLine===left.line&&left.difference===p.difference&&right.difference===p.difference&&p.difference!==null&&left.amountRaw===p.leftRaw&&right.amountRaw===p.rightRaw&&left.amount===p.left&&right.amount===p.right,'可信配对与原报告记录不一致');
+  if(p.status==='different'){
+   mark('left',left,'differences');mark('right',right,'differences');pairDifferent++;
+   // Keep LEFT and RIGHT key columns independent, not concatenated display strings.
+   diff.rows.push(['different',STATUS.different,...fields(left),...fields(right),p.difference,'双边各唯一、键及金额合法；差额沿用核心报告（左减右）。']);
+  }else{
+   mark('left',left,'equal');mark('right',right,'equal');pairEqual++;
+  }
+ }
+ const invalidKeyMap=new Map(r.invalidKeys.map(item=>[item.side+'#'+item.record,item.blankKeyComponents.join('、')]));
+ const duplicateByLine={left:new Map(),right:new Map()};
+ r.duplicateGroups.forEach((g,i)=>{
+  for(const [side,lines] of [['left',g.leftLines],['right',g.rightLines]])for(const line of lines){
+   const rec=byLine[side].get(line);
+   assertService(rec&&rec.status==='duplicate'&&!duplicateByLine[side].has(line),'重复组成员与原报告不一致');
+   duplicateByLine[side].set(line,[i+1,g.leftLines.length,g.rightLines.length]);
+  }
+ });
+ const review={name:'Review',widths:[13,16,16,24,32,28,28,13,28,13,32,19,21,16,20,20,32,72],filter:true,rows:[['侧别代码','数据记录号','物理起始行','状态代码','处理状态','主键1原值','主键2原值','主键有效','原始金额','金额有效','合法金额文本（元）','对侧物理起始行','无效键分量序号','重复组序号','重复组左记录数','重复组右记录数','左减右差额文本（元）','核查说明']]};
+ for(const side of ['left','right'])for(const rec of r.records[side]){
+  if(trusted(rec.status)){
+   assertService(memberships[side].has(rec.record),'可信来源行未在配对中覆盖 '+label(side,rec));
+   continue;
+  }
+  assertService(Object.hasOwn(STATUS,rec.status)&&rec.difference===null,'隔离来源状态或差额异常 '+label(side,rec));
+  if(rec.status==='unmatched'&&rec.keyValid&&rec.amountValid){
+   mark(side,rec,'differences');
+   if(side==='left'){leftOnly++;diff.rows.push(['left_only','仅左存在',...fields(rec),...fields(null),null,'仅左表有唯一有效键及合法金额；右表缺失（非零），不计算差额。']);}
+   else{rightOnly++;diff.rows.push(['right_only','仅右存在',...fields(null),...fields(rec),null,'仅右表有唯一有效键及合法金额；左表缺失（非零），不计算差额。']);}
+   continue;
+  }
+  mark(side,rec,'review');
+  const group=duplicateByLine[side].get(rec.line)??[null,null,null];
+  assertService((rec.status==='duplicate')===(group[0]!==null),'重复组覆盖异常 '+label(side,rec));
+  review.rows.push([side,rec.record,rec.line,rec.status,STATUS[rec.status],rec.key[0]??'',rec.key[1]??'',yesno(rec.keyValid),rec.amountRaw,yesno(rec.amountValid),rec.amount,rec.peerLine,invalidKeyMap.get(label(side,rec))??'',...group,null,rec.reason+(!rec.amountValid?'；本行原始金额无效，人工核查':'')]);
+ }
+ const totalLeft=r.records.left.length,totalRight=r.records.right.length,all=totalLeft+totalRight;
+ const diffLeft=counts.left.differences,diffRight=counts.right.differences,diffSource=diffLeft+diffRight;
+ const reviewLeft=counts.left.review,reviewRight=counts.right.review,reviewSource=reviewLeft+reviewRight;
+ const equalLeft=counts.left.equal,equalRight=counts.right.equal,equalSource=equalLeft+equalRight;
+ const coveredLeft=diffLeft+reviewLeft+equalLeft,coveredRight=diffRight+reviewRight+equalRight,covered=coveredLeft+coveredRight;
+ assertService(pairEqual===t.equalPairs&&pairDifferent===t.differentPairs&&pairEqual+pairDifferent===t.trustedPairs&&pairEqual*2===c.equal&&pairDifferent*2===c.different,'可信比较数量不同');
+ assertService(diff.rows.length-1===pairDifferent+leftOnly+rightOnly&&diffLeft===pairDifferent+leftOnly&&diffRight===pairDifferent+rightOnly&&review.rows.length-1===reviewSource&&reviewSource+leftOnly+rightOnly===all-c.equal-c.different,'事件和来源覆盖数不同');
+ assertService(coveredLeft===totalLeft&&coveredRight===totalRight&&covered===all&&memberships.left.size===totalLeft&&memberships.right.size===totalRight&&equalLeft===pairEqual&&equalRight===pairEqual,'存在漏列或重复来源记录');
+ const scope={name:'Scope',widths:[22,37,54,99],filter:false,rows:[['类别','项目','值（文本）','口径 / 说明']]};
+ const add=(section,item,value,note='')=>scope.rows.push([section,item,value,note]);
+ add('policy','direction','left_minus_right','左减右；单边缺失不等于零，不计算差额。');
+ add('policy','currency',r.currencyUnit,'左、右须同币种、同业务口径。');
+ add('policy','key','精确原字符串；复合键按列独立比较','区分大小写、空格与前导零；两边键列数量和顺序须对应；空/纯空白键无效。');
+ add('policy','amount','整数分精确；未计算新差额','仅沿用核心报告；ASCII十进制、可选负号、整数最多30位、小数1–2位。');
+ add('policy','classification','双边唯一合法才可信','任一侧重复整组隔离；双边唯一但至少一侧金额非法，双方隔离。');
+ add('policy','difference_sheet','可信不同对 + 唯一单边合法事件','双边事件覆盖2条来源；单边覆盖1条。缺侧、单边差额均留空。');
+ add('policy','review_sheet','其余非可信来源记录，每条一行','单边无效金额也在Review；不自行匹配、合并或计算。');
+ add('policy','json_companion','必须配合完整 reconcile-report.json','完整原始所有列及表头、金额相同对、异常和核心报告均在JSON。三页只投影键、金额、行号和状态，不替代完整JSON。');
+ add('policy','source_rows',r.lineNumbering,'数据记录号与物理起始行独立，表头为物理第1行（其后引号内换行计入）。');
+ add('policy','limits','v1.1 XLSX 同保真边界','原始所有字段都先检查，包括未投影字段；CR/CRLF、保留转义、非法XML或超限拒绝整个XLSX，JSON仍可下载。');
+ add('policy','text','全部单元格均为文本','无公式、宏、外部链接、源写回；前导零和精确大额不应转浮点数或粘贴为公式。');
+ add('policy','result_warning',!t.trustedPairs?'无可信对；可信金额/差额留空，不能解释为账平':reviewSource||leftOnly||rightOnly?'有非可信记录或单边事件，须人工核查':t.differentPairs?'仍存在可信金额差异':'指定列当前数据一致，仍需人工确认完整性与口径','仅静态核对，不是结算、财务审计、到账证明或收入。');
+ const sum=(item,value,note)=>add('summary',item,value,note);
+ sum('service_view_version','1.2','三页服务视图版本。');
+ sum('core_report_version',r.version,'原核心JSON兼容版本。');
+ sum('left_records',totalLeft,'左表数据记录数。');sum('right_records',totalRight,'右表数据记录数。');sum('total_records',all,'全部源数据记录，不含表头。');
+ sum('trusted_pairs',t.trustedPairs,'双边唯一、键及金额合法；每对包含2条源记录。');
+ sum('equal_pairs',t.equalPairs,'相同可信对完整保留在JSON，不出现在Differences或Review。');
+ sum('different_pairs',t.differentPairs,'金额不同的可信对。');
+ sum('untrusted_source_records',all-c.equal-c.different,'所有非可信源记录，含合法单边，不参与可信金额汇总。');
+ sum('trusted_left_amount',t.trustedPairs?t.left:null,'仅可信对左金额（元，精确文本）；无可信留空。');
+ sum('trusted_right_amount',t.trustedPairs?t.right:null,'仅可信对右金额（元，精确文本）；无可信留空。');
+ sum('trusted_difference',t.trustedPairs?t.difference:null,'仅可信差额（元，左减右）；无可信留空，不是0。');
+ sum('left_only_valid',leftOnly,'左独有且该键唯一、金额合法的来源记录。');
+ sum('right_only_valid',rightOnly,'右独有且该键唯一、金额合法的来源记录。');
+ sum('differences_events',diff.rows.length-1,'可信不同对事件数 + 合法单边事件数。');
+ sum('differences_source_records',diffSource,'被Differences覆盖的来源记录总数。');
+ sum('differences_left_records',diffLeft,'Differences包含的左来源记录。');
+ sum('differences_right_records',diffRight,'Differences包含的右来源记录。');
+ sum('review_source_records',reviewSource,'Review隔离来源记录，每行一条。');
+ sum('review_left_records',reviewLeft,'Review左来源记录。');sum('review_right_records',reviewRight,'Review右来源记录。');
+ sum('equal_json_only_records',equalSource,'相同对仅JSON覆盖的源记录（每对2条）。');
+ sum('equal_json_only_left',equalLeft,'相同对左来源记录。');sum('equal_json_only_right',equalRight,'相同对右来源记录。');
+ sum('covered_left',coveredLeft,'左Differences + 左Review + 左相同对JSON；逐记录互斥覆盖。');
+ sum('covered_right',coveredRight,'右Differences + 右Review + 右相同对JSON；逐记录互斥覆盖。');
+ sum('covered_total',covered,'所有来源分区相加；不把Differences事件行和源记录混计。');
+ sum('coverage_status','PASS','仅证明核心报告来源记录均被互斥分配；不证明源文件完整、正确或账平。');
+ sum('duplicate_groups',r.duplicateGroups.length,'任一侧重复即整组隔离。');sum('duplicate_records',c.duplicate,'重复组内全部源记录。');
+ sum('unmatched_records',c.unmatched,'全部单边唯一源记录（含金额非法）。');
+ sum('invalid_key_records',c.invalid_key,'无效键来源记录。');sum('invalid_amount_pair_records',c.invalid_amount_pair,'双边唯一且至少一额无效的双方来源。');
+ sum('invalid_amount_records',r.invalidAmounts.length,'所有非法金额，可与其他状态重叠，不重复累计。');
+ for(const side of ['left','right']){
+  const inp=r.inputs[side],keys=inp.selection.keyColumns,sec=side+'_input';
+  add(sec,'file_name',inp.name,'所选原文件名；不是绝对路径。');
+  add(sec,'bytes',inp.bytes,'原始字节数；内置示例可能为空。');add(sec,'utf8_bom',yesno(inp.hasBOM),'UTF-8 BOM。');
+  add(sec,'header_count',inp.headers.length,'原始列数。');add(sec,'record_count',inp.recordCount,'源数据记录数。');add(sec,'key_count',keys.length,'单键或双复合键。');
+  add(sec,'key1_column',keys[0],'主键1原列位（1起）。');add(sec,'key2_column',keys[1]??null,'主键2原列位（若使用；单键留空）。');
+  add(sec,'amount_column',inp.selection.amountColumn,'原金额列位（1起）。');
+  inp.headers.forEach((header,i)=>{const n=i+1;add(side+'_header',n,header,n===keys[0]?'key1':n===keys[1]?'key2':n===inp.selection.amountColumn?'amount':'unused');});
+ }
+ return [diff,review,scope];
+}
+
+function buildXlsx(report){return buildWorkbook(xlsxSheetData(report));}
+function buildServiceXlsx(report){return buildWorkbook(serviceSheetData(report));}
+function buildWorkbook(sheets){
+ const entries=[],enc=new TextEncoder();let total=0;
+ const add=(name,xml)=>{
+  const bytes=enc.encode(xml);total+=bytes.length+100+name.length*2;
+  if(total+22>XLSX_LIMITS.zipBytes)throw Error('XLSX 无压缩包超过 80 MiB 容量上限；本次不生成 XLSX，请下载完整 JSON。');
+  entries.push({name,bytes});
+ };
+ const wsType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
+ add('[Content_Types].xml',XML_START+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="'+wsType+'"/>').join('')+'</Types>');
+ add('_rels/.rels',XML_START+'<Relationships xmlns="'+PKG_REL+'"><Relationship Id="rId1" Type="'+DOC_REL+'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+ add('xl/workbook.xml',XML_START+'<workbook xmlns="'+SS_NS+'" xmlns:r="'+DOC_REL+'"><bookViews><workbookView activeTab="0"/></bookViews><sheets>'+sheets.map((s,i)=>'<sheet name="'+xmlEscape(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>');
+ add('xl/_rels/workbook.xml.rels',XML_START+'<Relationships xmlns="'+PKG_REL+'">'+sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+DOC_REL+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'<Relationship Id="rId'+(sheets.length+1)+'" Type="'+DOC_REL+'/styles" Target="styles.xml"/></Relationships>');
+ add('xl/styles.xml',xlsxStyles());
+ sheets.forEach((sheet,i)=>add('xl/worksheets/sheet'+(i+1)+'.xml',xlsxSheetXml(sheet)));
+ return zipStore(entries);
+}
+function exportXlsx(){
+ if(!state.report)return;
+ let url=null,a=null;
+ try{
+  const blob=buildXlsx(state.report);url=URL.createObjectURL(blob);a=document.createElement('a');a.href=url;a.download='reconcile-report.xlsx';document.body.appendChild(a);a.click();
+  $('export-status').textContent='已请求浏览器下载 XLSX；请核实保存位置。所有字段为文本，异常差额留空。';
+ }catch(e){$('export-status').textContent='XLSX 未下载：'+msg(e)+' 完整 JSON 仍可下载。';}
+ finally{if(a)a.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+function exportServiceXlsx(){
+ if(!state.report)return;
+ let url=null,a=null;
+ try{
+  const blob=buildServiceXlsx(state.report);url=URL.createObjectURL(blob);a=document.createElement('a');a.href=url;a.download='reconcile-service-report.xlsx';document.body.appendChild(a);a.click();
+  $('export-status').textContent='已请求浏览器下载三页服务报告 XLSX（Differences / Review / Scope）；请同时下载完整 JSON。所有字段为文本，单边/隔离差额留空；请核实保存位置。';
+ }catch(e){$('export-status').textContent='三页服务 XLSX 未下载：'+msg(e)+' 完整 JSON 仍可下载。';}
+ finally{if(a)a.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+for(const side of ['left','right']){
+ setColumns(side,null);
+ $(side+'-file').addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;e.target.value='';await chooseFile(side,file);});
+ for(const id of ['key1','key2','amount'])$(side+'-'+id).addEventListener('change',clearReport);
+ $(side+'-reuse').addEventListener('click',()=>{const s=state.sides[side];if(s.data&&s.error&&!s.pending){s.error=null;clearReport();refreshSide(side);refreshControls();}});
+}
+$('demo').addEventListener('click',loadDemo);$('clear').addEventListener('click',clearAll);$('run').addEventListener('click',run);$('export').addEventListener('click',exportReport);$('export-xlsx').addEventListener('click',exportXlsx);$('export-service-xlsx').addEventListener('click',exportServiceXlsx);
+$('filter').value='all';$('filter').addEventListener('change',()=>{state.filter=$('filter').value;state.page=0;renderRows();});
+$('prev').addEventListener('click',()=>{state.page--;renderRows();});$('next').addEventListener('click',()=>{state.page++;renderRows();});
+refreshControls();renderRows();
+</script>
+</body>
+</html>
