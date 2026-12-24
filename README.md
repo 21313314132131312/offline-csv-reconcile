@@ -1,0 +1,9 @@
+# Offline CSV Reconcile | 对账小工坊
+
+A single-file offline browser tool for reconciling two UTF-8 CSV tables by exact one- or two-column keys and amounts expressed in the same currency/unit. Chinese UI; no account, installation, server or API is required. It does not alter source files.
+
+**Try:** Download `index.html`, open locally in a desktop browser, click 载入合成示例（替换当前两表）, then 生成核对报告（左减右）. Expected: 16 synthetic input rows, 4 trusted pairs, 1 equal and 3 different, totals 113.33 vs 113.10, difference 0.23. Export a complete JSON, eight-sheet static-text XLSX, or three-sheet service XLSX (Differences / Review / Scope). Duplicate keys, invalid amounts and unmatched rows are isolated, not silently summed or guessed. All reported workbook values are text, not formulas.
+
+**中文：** 下载并本地打开 `index.html`，载入合成示例，再生成核对。支持UTF-8 CSV的单/双复合键精确匹配，重复键整组隔离；只比较双方唯一、合法金额的记录。可信金额按整数分精确计算。输入须同币种、同口径；每表最多4 MiB、10000行、128列、250000单元格。不支持直接XLSX/PDF输入或部分付款、多对多结算。完整JSON含原始值和文件名，输出文件也可能有敏感数据，务必本地保存，未经许可不外传。XLSX遇到保真限制会拒绝导出，JSON仍可下载；不要把公式样文本粘贴到会自动执行公式的软件。刷新/关闭清除内存状态，已下载文件不会被自动删除。此工具不提供审计、税务或到账确认。
+
+**Verification:** Actual inline JS regression 26/26 and service tests 15/15, executed in Node with DOM/event substitute; real Chrome on a private preview verified the built-in synthetic workflow and three-sheet XLSX/JSON download, which were checked against expected counts and exact amounts. Actual two-file custom local browser import, Windows file://, Excel/WPS GUI, mobile and real customer inputs are not validated.
