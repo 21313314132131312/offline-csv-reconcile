@@ -1,6 +1,17 @@
-# Offline CSV Reconcile | 对账小工坊
+# Offline CSV Reconcile — Compare two CSVs by exact ID and amount / 对账小工坊
 
-A single-file offline browser tool for reconciling two UTF-8 CSV tables by exact one- or two-column keys and amounts expressed in the same currency/unit. Chinese UI; no account, installation, server or API is required. It does not alter source files.
+**Find differences without guessing IDs or silently summing duplicate rows.** Compare two UTF-8 CSVs using one or two exact key columns and amounts in the same currency/unit. Flag duplicates, invalid amounts and unmatched rows; export XLSX/JSON. Chinese UI, single local HTML file, no upload or installation. Source files are unchanged.
+
+**Try the included fictional example** using the [HTML download](./index.html) (choose Download raw file). Load the sample, generate the report and inspect these expected, previously verified results:
+
+| Scope | Result |
+| --- | --- |
+| Source records | 16 |
+| Trusted pairs | 4 (1 equal, 3 different) |
+| Trusted totals, left vs right | 113.33 vs 113.10 |
+| Trusted difference, left minus right | 0.23 |
+
+Only unique valid pairs contribute to those totals. Nonmatched and ambiguous records remain separate; this is not proof of payment or accounting completeness.
 
 **Try in your browser:** Open the [index.html file page](./index.html), click **Download raw file** (the download-arrow button, not **Raw**), then open the saved HTML in a desktop browser, click 载入合成示例（替换当前两表）, then 生成核对报告（左减右）. Expected: 16 synthetic input rows, 4 trusted pairs, 1 equal and 3 different, totals 113.33 vs 113.10, difference 0.23. Export a complete JSON, eight-sheet static-text XLSX, or three-sheet service XLSX (Differences / Review / Scope). Duplicate keys, invalid amounts and unmatched rows are isolated, not silently summed or guessed. All reported workbook values are text, not formulas.
 
